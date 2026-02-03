@@ -1,0 +1,250 @@
+version: "3.8"
+
+services:
+  # =========================
+  # KAFKA BROKER A
+  # =========================
+  kafka-a:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka-a
+    hostname: kafka-a
+    ports:
+      - "6092:19092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # ===== LISTENERS =====
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:19093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-a:9092,EXTERNAL://localhost:6092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # ===== KRaft =====
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-a:19093,2@kafka-b:19094,3@kafka-c:19095
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      # ===== REPLICATION =====
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+
+  # =========================
+  # KAFKA BROKER B
+  # =========================
+  kafka-b:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka-b
+    hostname: kafka-b
+    ports:
+      - "6093:19092"
+    environment:
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:19094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-b:9092,EXTERNAL://localhost:6093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-a:19093,2@kafka-b:19094,3@kafka-c:19095
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+
+  # =========================
+  # KAFKA BROKER C
+  # =========================
+  kafka-c:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka-c
+    hostname: kafka-c
+    ports:
+      - "6094:19092"
+    environment:
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:19095
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-c:9092,EXTERNAL://localhost:6094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-a:19093,2@kafka-b:19094,3@kafka-c:19095
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+
+  # =========================
+  # SCHEMA REGISTRY
+  # =========================
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.5.0
+    container_name: schema-registry
+    hostname: schema-registry
+    ports:
+      - "6081:8081"
+    depends_on:
+      - kafka-a
+      - kafka-b
+      - kafka-c
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka-a:9092,kafka-b:9092,kafka-c:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 3
+      SCHEMA_REGISTRY_GROUP_ID: schema-registry
+      KAFKA_READY_MIN_BROKERS: 3
+      KAFKA_READY_TIMEOUT_MS: 60000
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    hostname: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    hostname: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - default
+
+  # ======================================================
+  # APACHE SUPERSET + BI STACK (READY FOR DWH)
+  # ======================================================
+  superset:
+    image: apache/superset:latest
+    container_name: superset
+    hostname: superset
+    user: "root"
+    depends_on:
+      - superset-db
+      - superset-redis
+      - trino
+    ports:
+      - "8085:8088"
+    environment:
+      # ===== CORE =====
+      SUPERSET_SECRET_KEY: thaipc_secret_key_123
+      TALISMAN_ENABLED: "False"
+      # ===== METADATA DATABASE =====
+      SQLALCHEMY_DATABASE_URI: postgresql+psycopg2://superset:superset@superset-db:5432/superset
+      # ===== REDIS (CACHE + CELERY) =====
+      REDIS_HOST: superset-redis
+      REDIS_PORT: 6379
+      # ===== CELERY =====
+      CELERY_BROKER_URL: redis://superset-redis:6379/0
+      CELERY_RESULT_BACKEND: redis://superset-redis:6379/1
+      # ===== PERFORMANCE =====
+      SUPERSET_WEBSERVER_WORKERS: 4
+      SUPERSET_WEBSERVER_TIMEOUT: 300
+    command:
+      - /bin/sh
+      - -c
+      - |
+        superset db upgrade &&
+        superset fab create-admin --username admin --firstname admin --lastname admin --email admin@fab.org --password admin &&
+        superset init &&
+        /usr/bin/run-server.sh --host 0.0.0.0 --port 8088
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    networks:
+      - default
+
+  # ======================================================
+  # SUPERSET METADATA DATABASE (PostgreSQL)
+  # ======================================================
+  superset-db:
+    image: postgres:15
+    container_name: superset-db
+    hostname: superset-db
+    environment:
+      POSTGRES_DB: superset
+      POSTGRES_USER: superset
+      POSTGRES_PASSWORD: superset
+    volumes:
+      - superset_pgdata:/var/lib/postgresql/data
+    networks:
+      - default
+
+  # ======================================================
+  # REDIS (CACHE + ASYNC QUERY)
+  # ======================================================
+  superset-redis:
+    image: redis:7
+    container_name: superset-redis
+    hostname: superset-redis
+    networks:
+      - default
+
+  # ======================================================
+  # HIVE METASTORE (METADATA SERVICE FOR TRINO)
+  # ======================================================
+  hive-metastore:
+    image: apache/hive:4.0.0
+    container_name: hive-metastore
+    hostname: hive-metastore
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      SERVICE_OPTS: "-Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://superset-db:5432/metastore -Djavax.jdo.option.ConnectionUserName=superset -Djavax.jdo.option.ConnectionPassword=superset"
+      # GCS Configuration
+      CORE_CONF_fs_gs_impl: com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem
+      CORE_CONF_fs_AbstractFileSystem_gs_impl: com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS
+      CORE_CONF_google_cloud_auth_service_account_enable: "true"
+      CORE_CONF_google_cloud_auth_service_account_json_keyfile: /opt/gcs-key.json
+    ports:
+      - "9083:9083"
+    volumes:
+      - ./trino/etc/gcs-key.json:/opt/gcs-key.json:ro
+      - ./gcs-connector-hadoop3-2.2.13-shaded.jar:/opt/hive/lib/gcs-connector.jar
+      - /tmp/postgresql-42.7.1.jar:/opt/hive/lib/postgresql-42.7.1.jar:ro
+      - ./hive-conf/core-site.xml:/opt/hive/conf/core-site.xml:ro
+    depends_on:
+      - superset-db
+    networks:
+      - default
+
+  # ======================================================
+  # TRINO (SQL ENGINE FOR DWH / GOLD)
+  # ======================================================
+  trino:
+    image: trinodb/trino:latest
+    container_name: trino
+    hostname: trino
+    ports:
+      - "8086:8080"
+    volumes:
+      - ./trino/etc:/etc/trino
+      - ./gcs-connector-hadoop3-2.2.13-shaded.jar:/usr/lib/trino/plugin/hive/gcs-connector.jar
+    depends_on:
+      - hive-metastore
+    networks:
+      - default
+
+# ======================================================
+# VOLUMES
+# ======================================================
+volumes:
+  superset_pgdata:
+
+# ======================================================
+# NETWORKS
+# ======================================================
+networks:
+  default:
+    name: kafka-spark-network

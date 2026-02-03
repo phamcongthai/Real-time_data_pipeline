@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: 'spark-app-streaming'
+    metrics_path: '/metrics/prometheus'
+    static_configs:
+      # IP của máy host để Prometheus kết nối tới Spark UI
+      - targets: ['172.26.97.175:4040']
