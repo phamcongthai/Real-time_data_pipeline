@@ -1,47 +1,32 @@
 # Python
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
+*.pyc
+*.pyo
+*.pyd
 airflow_env/
-.venv/
-env/
-venv/
 
-# IDEs
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
+# Virtual env
+.venv/
+
+# Airflow
+airflow.db
+logs/
 
 # Spark
-checkpoints/
 spark-warehouse/
-metastore_db/
-derby.log
+checkpoints/
 
-# Secrets
-*.json
-!package*.json
-gcs-key.json
-*-key.json
-
-# Data
-*.parquet
-*.csv
-*.log
-
-# Java
-*.jar
-*.class
+# VS Code
+.vscode/
 
 # OS
 .DS_Store
-Thumbs.db
 
-# Temporary files
-*.tmp
-*.bak
-*.save
+# Secrets
+.env
+# JAR files
+*.jar
+
+# GCP / cloud credentials
+*.json
+trino/etc/gcs-key.json
